@@ -737,6 +737,49 @@ function maven-3.9.15()
     echo "Maven home is $M2_HOME and mvn executable `which mvn`"
 }
 
+function maven-3.10.0()
+{
+    M2_HOME=$SW_PREFIX/apache-maven-3.10.0
+    MAVEN_HOME=$M2_HOME
+    PATH=$M2_HOME/bin:`echo $PATH | awk -v RS=: -v ORS=: '/apache-maven/ {next} {print}'`
+    echo "Maven home is $M2_HOME and mvn executable `which mvn`"
+}
+
+# Runs Maven with the Central publishing credentials resolved by 1Password CLI (op run).
+# ~/.m2/settings.xml must reference ${env.CENTRAL_USERNAME} / ${env.CENTRAL_PASSWORD}.
+# The values below are secret references (not secrets) to 1Password items.
+#
+# Usage: mvn-op [--rh | --personal] <mvn args...>
+#   --rh (default) : "Sonatype RH Central Publisher" item in the IBM account
+#   --personal     : "Sonatype Central Publisher" item in the personal account
+# The flag, if used, must be the first argument.
+function mvn-op()
+{
+    # Stop zsh ALL_EXPORT from exporting the locals below; op run would try to resolve the partial 'item' reference.
+    setopt LOCAL_OPTIONS NO_ALL_EXPORT
+
+    which op >& /dev/null
+    [[ "$?" != 0 ]] && printf "$ERROR" "Install 1Password CLI (op)" && return 1
+    which mvn >& /dev/null
+    [[ "$?" != 0 ]] && printf "$ERROR" "Configure Maven" && return 1
+
+    local account="IBM"
+    local item="op://Private/Sonatype RH Central Publisher"
+    case "$1" in
+      "--rh")
+        shift
+        ;;
+      "--personal")
+        shift
+        account="643CERPMIFFA5ONHAYMFTZEH4E"
+        item="op://Personal/Sonatype Central Publisher"
+        ;;
+    esac
+    CENTRAL_USERNAME="$item/username" \
+    CENTRAL_PASSWORD="$item/credential" \
+    op run --account "$account" -- mvn "$@"
+}
+
 # https://github.com/gradle/gradle/issues/3117
 function _gradle_daemon_workaround()
 {
@@ -1029,191 +1072,6 @@ function searchJars()
             fi
         fi
     done
-
-    trap - 2 3 15
-}
-
-# IP_TOOLING - checkout of make_mead location.
-#
-# Params:
-#   -s [specify own maven settings file]
-#   -a [DO NOT use the alt deployment repository of $HOME/tmp/deploy-local]
-function mvn-mead-jenkins()
-{
-    setopt LOCAL_OPTIONS NO_ALL_EXPORT NO_AUTO_PUSHD
-    local deploy="-DaltDeploymentRepository=koji-repo::default::file://$HOME/tmp/deploy-local"
-    local options
-    options=()
-
-    while [ $1 ]
-    do
-        case "$1" in
-          -s)
-            shift
-            local SETTINGS="$1"
-            shift
-            ;;
-          -a)
-            shift
-            deploy=""
-            ;;
-          *)
-            options+=("$1")
-            shift
-            ;;
-        esac
-    done
-    [[ -z "$SETTINGS" ]] && local SETTINGS=$HOME/Work/maven-mead-ip6-jenkins.xml
-
-    if [ -n "$IP_TOOLING" ]
-    then
-        local TRUST_STORE=-Djavax.net.ssl.trustStore=$IP_TOOLING/jssecacerts
-        local TRUST_STORE_PASSWORD=-Djavax.net.ssl.trustStorePassword=changeit
-        local TRUST_STORE_TYPE=-Djavax.net.ssl.trustStoreType=jks
-        local KEY_STORE=-Djavax.net.ssl.keyStore=$IP_TOOLING/jssecacerts
-        local KEY_STORE_PASSWORD=-Djavax.net.ssl.keyStorePassword=changeit
-        local KEY_STORE_TYPE=-Djavax.net.ssl.keyStoreType=jks
-        #    local DEBUG=-Djavax.net.debug=ssl:handshake:data
-
-        local -x MAVEN_OPTS="$TRUST_STORE $KEY_STORE $TRUST_STORE_PASSWORD $KEY_STORE_PASSWORD $TRUST_STORE_TYPE $KEY_STORE_TYPE $DEBUG $MAVEN_OPTS"
-    else
-        echo "IP_TOOLING not set; not setting jssecacerts"
-    fi
-
-    mvn -s $SETTINGS $deploy "${options[@]}"
-}
-
-
-#
-# Simplified wrapper for running make-mead makefiles.
-#
-# Note: .zshrc defines compdef completion for makemead to be make
-#
-# If this it run from a checkout then it will search CFG(default: builder.cfg) for
-# the correct target to invoke.
-#
-# If this is run from the make-mead or integration-platform-config directory it will assume a *MEAD*
-# build *and* only run a *SINGLE* build.
-#
-# Options as local variables:
-# MVN_LOCAL_REPO: defaults to parsing from $HOME/Work/maven-mead-ip6.xml (unless SETTINGS is set). Override to local dir.
-# REPO_GROUP: defaults to MEAD. See mead options for others e.g. MEAD+JENKINS+JBOSS+CENTRAL
-# CHECK_MEAD: defaults to '0' i.e. off. Set to 1 to run MEAD_check_artifacts after.
-#
-function makemead()
-{
-    setopt LOCAL_OPTIONS NO_ALL_EXPORT NO_AUTO_PUSHD
-    [[ -n $ZSH_VERSION ]] && local NOCHPWD="-q"
-
-    # Any ctrl-c resets the directory.
-    trap "cd $NOCHPWD $BUILD_DIR && trap - 2 3 15" 2 3 15
-
-    if [ -z "$IP_CONFIG" ]
-    then
-        printf "$ERROR" "Configure IP_CONFIG shell variable"
-        return 1
-    fi
-
-    # Hack just to allow completion and grab the correct parameter
-    local dryrun='cat'
-    local options
-    options=()
-    while [ $1 ]
-    do
-        case "$1" in
-          -f)
-            shift
-            shift
-            ;;
-          -n)
-            dryrun='sed "s/--execute //"'
-            options+=("$1")
-            shift
-            ;;
-          -c)
-            local clean=true
-            shift
-            ;;
-          *)
-            options+=("$1")
-            shift
-            ;;
-        esac
-    done
-
-    [[ -z "$CFG" ]] && local -x CFG="$IP_CONFIG/builder.cfg"
-
-    local gitreponame=`git remote -v | sed -nre 's/\s*origin\s*.*(\/)(.*)\s[(]fetch.*/\2/p'`
-
-    if [ -z "$gitreponame" ]
-    then
-       printf "$ERROR" "Unable to determine git repository; aborting..."
-       return
-    fi
-
-    echo "Git repository is \"$gitreponame\""
-
-    if [ "$gitreponame" != "integration-platform-config.git" ]
-    then
-        local -x LOCAL=1
-        local -x BUILD_DIR=$PWD
-        local -x MVN_DEP_REPO="local::default::file://$HOME/tmp/deploy-local"
-        # Place simulator workspace artifacts in a temporary directory.
-        local -x WORKSPACE=/tmp/workspace/`mktemp -u XXXXXX`
-
-        local target=`tac $CFG | awk -v gv=$gitreponame '$0 ~ /^scmURL/ && $0 ~ gv { a=$0 } /[[].*[]]/ && a { sub("\\\\[","") ; sub("\\\\]","") ; print $0; exit }'`
-        [[ -z "$target" ]] && printf "$ERROR" "Unable to find a matching target" && return
-        echo "Building $target in $BUILD_DIR"
-
-        [[ -z "$SETTINGS" ]] && local SETTINGS=$HOME/Work/maven-mead-ip6.xml
-
-        # If repo_group is not already set use mead.
-        [[ -z "$REPO_GROUP" ]] && local -x REPO_GROUP=MEAD
-
-        if [[ -z "$MVN_LOCAL_REPO" ]] && [[ -f $SETTINGS ]]
-        then
-            local -x MVN_LOCAL_REPO=$HOME/`cat $SETTINGS | sed -ne 's/.*\${user.home}\/\(.*\)<\/localRepository>/\1/p'`
-            local TAG=`cat $SETTINGS | sed -ne 's/.*repos\/\(.*\)\/latest.*/\1/p'`
-        elif [ -z "$MVN_LOCAL_REPO" ]
-        then
-            echo "\033[49;32;1mWARNING: Unable to find $SETTINGS to find a local repository; defaulting to $WORKSPACE/local-repository\033[0m"
-        fi
-        if [ "$clean" = "true" ]
-        then
-            echo "Cleaning..."
-            git reset --hard
-            rm -rf `find . -name target -type d`
-            echo "Done cleaning..."
-        fi
-
-        # Hack : make files don't know how to include each other. Sigh.
-        cd $NOCHPWD $IP_CONFIG
-        # Hack : make files have no clean target right now.
-        rm -f "$IP_CONFIG/$target".lastBuild
-        rm -rf $WORKSPACE ; mkdir -p $WORKSPACE
-
-        # Check for chain build
-        if [ -n "`cat $CFG | grep buildrequires`" ]
-        then
-            target="-f `cat $CFG | grep makefile | sed 's/.*=//'` BUILDDEPS=\"\" ARTIFACT=$target"
-            echo "Chain build support : $target"
-        fi
-
-        echo "Using\n\tWorkspace :\t\t$WORKSPACE\n\tREPO_GROUP :\t\t$REPO_GROUP\n\tMVN_LOCAL_REPO :\t$MVN_LOCAL_REPO\n\tMVN_DEP_REPO :\t\t$MVN_DEP_REPO\n\tPOMMANIPEXT :\t\t$POMMANIPEXT\n\tCFG :\t\t\t$CFG\n\tRESUME :\t\t$RESUME"
-        make "${options[@]}" `echo $target` | eval $dryrun
-
-        if [ "$CHECK_MEAD" = "1" ] && [[ -f $SETTINGS ]]
-        then
-            echo "Running MEAD_check_artifact.sh..."
-            rm -f $BUILD_DIR/mead_check.log
-            ./MEAD_check_artifact.sh $TAG $MVN_LOCAL_REPO > $BUILD_DIR/mead_check.log 2>&1
-        fi
-
-        cd $NOCHPWD $BUILD_DIR
-    else
-        local -x BREW=1
-        make "${options[@]}" | eval $dryrun
-    fi
 
     trap - 2 3 15
 }
@@ -2030,19 +1888,6 @@ function collateDocuments()
 }
 
 
-
-function rhtapStaging()
-{
-    export KUBECONFIG=$HOME/Work/JBS/kube-config
-}
-
-
-# Doesn't appear to work quite right - ripgrep seems a better option.
-#function allgrep()
-#{
-#    grep -Ini "$@" (^(target|vendor|.quinoa|.cache|node_modules)/)##*(.)
-#}
-
 function rg()
 {
     # Could add these to $HOME/.ripgreprc but this consolidates into my version control while keeping a record.
@@ -2050,7 +1895,7 @@ function rg()
     # Search hidden files (but not .git) by default: https://github.com/BurntSushi/ripgrep/issues/623
     # Sort output by path. Slightly slower as disable parallelism
     # Also exclude files like ./target/quinoa/build/main.bundle.js.map
-    /usr/bin/rg --follow --hidden --sort path --glob '!.git' --glob '!target/quinoa/build/*bundle.js*' "$@"
+    /usr/bin/rg --no-ignore-vcs --follow --hidden --sort path --glob '!.git' --glob '!target/quinoa/build/*bundle.js*' "$@"
 }
 
 
@@ -2162,4 +2007,16 @@ function catall() {
         return 1
     fi
     tail -n +1 $* | awk ' /==>/ {print "\033[32m" $0 "\033[39m" ; next } 1{print} '
+}
+
+function ghe-token() {
+  local url="https://$GHE_HOST/settings/tokens/new?scopes=repo,read:org,gist,workflow&description=gh-cli-$(date +%F)"
+  xdg-open "$url" >/dev/null 2>&1 || echo "Open this page: $url"
+  local token
+  printf 'Paste the token (it stays hidden), then press Enter: '
+  read -rs token
+  echo
+  printf '%s\n' "$token" | gh auth login -h $GHE_HOST --git-protocol https --with-token \
+    && gh auth setup-git -h $GHE_HOST \
+    && gh auth status -h $GHE_HOST
 }

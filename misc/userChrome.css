@@ -94,3 +94,11 @@ Replace with browser.tabs.tabmanager.enabled
 *[id^="treestyletab_piro_sakura_ne_jp-menuitem-_context_reopenInContainer"] {
   display: none;
 }
+
+/*
+   Tree style tab. Fix bug with padding
+   https://github.com/piroor/treestyletab/issues/3978
+*/
+#webextpanels-window #sidebar-panel-header {
+  display: none;
+}

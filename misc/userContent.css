@@ -1,0 +1,5 @@
+
+/* Fix for Box documents to align bullet points with line */
+li > span:has(> p) {
+  display: block !important;
+}

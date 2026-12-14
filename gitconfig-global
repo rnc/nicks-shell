@@ -84,4 +84,24 @@
         # Squash last commits: https://gist.github.com/jbub/5766366
         fixup = "!f(){ git reset --soft HEAD~${1-1} && git commit --amend -C HEAD; };f"
 
-        fetchupstream = "!f() { if [ -z \"$(git remote | grep upstream)\" ]; then echo 'No upstream detected' ;else if [ -n \"$(git remote show upstream | grep 'HEAD branch: main')\" ]; then echo 'Upstream is main' && git fetch upstream main && git rebase upstream/main ;else echo 'Upstream is master' && git fetch upstream master && git rebase upstream/master ;fi ;fi }; f"
+        fetchupstream = "!f() { \
+          if [ -z \"$(git remote | grep upstream)\" ]; then \
+            echo 'No upstream detected' ; \
+          else \
+            BRANCH=$(git symbolic-ref --short HEAD) ; \
+            SHOW=$(git remote show upstream) ; \
+            if [ -n \"$(echo \"$SHOW\" | grep \"^\\s*$BRANCH\\b\")\" ]; then \
+              echo \"Syncing to upstream/$BRANCH\" && \
+              git fetch upstream $BRANCH && \
+              git rebase upstream/$BRANCH ; \
+            elif [ -n \"$(echo \"$SHOW\" | grep 'HEAD branch: main')\" ]; then \
+              echo 'Branch not on upstream; falling back to main' && \
+              git fetch upstream main && \
+              git rebase upstream/main ; \
+            else \
+              echo 'Branch not on upstream; falling back to master' && \
+              git fetch upstream master && \
+              git rebase upstream/master ; \
+            fi ; \
+          fi \
+        }; f"

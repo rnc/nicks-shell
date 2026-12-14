@@ -1,7 +1,7 @@
 # Used for $HOME/.gitconfig
 
 [user]
-	email = ncross@redhat.com
+	email = ncross@ibm.com
 	name = Nick Cross
 	username = rnc
 [push]
@@ -14,3 +14,9 @@
 [rh-pre-commit]
 	enableLocalConfig = false
 	checkSecrets = true
+
+[includeIf "gitdir:~/Work/Miscellaneous/Poweramp-Player-Technical-Handbook/"]
+    path = ~/.gitconfig-goots
+[credential "https://github.ibm.com"]
+	helper = 
+	helper = !/usr/bin/gh auth git-credential
